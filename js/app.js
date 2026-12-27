@@ -1,6 +1,6 @@
 import { allDiscs, saveDisc, deleteDisc, saveMany } from './db.js';
 import * as tmdb from './tmdb.js';
-import { startScan } from './scanner.js';
+import { startScan, scanPhoto } from './scanner.js';
 
 const FORMATS = { dvd: 'DVD', bd: 'Blu-ray', uhd: '4K UHD' };
 const CONDITIONS = ['Neuf sous blister', 'Comme neuf', 'Bon', 'Usé'];
@@ -340,15 +340,28 @@ function scanView() {
       const stop = await startScan(video, handle);
       if (!video.isConnected) return stop();
       stopCamera = stop;
+      result.replaceChildren(h('p', { className: 'meta' }, 'Recherche du code… à plat, bien éclairé, à 15 cm environ.'));
     } catch (err) {
       start.disabled = false;
       toast(err.name === 'NotAllowedError' ? 'Accès à la caméra refusé.' : err.message);
     }
   } }, 'Ouvrir la caméra');
 
+  const photo = h('input', { type: 'file', accept: 'image/*', capture: 'environment', onchange: async (e) => {
+    const file = e.target.files[0];
+    e.target.value = '';
+    if (!file) return;
+    stopCamera?.(); stopCamera = null; start.disabled = false;
+    result.replaceChildren(h('p', { className: 'meta' }, 'Lecture de la photo…'));
+    const code = await scanPhoto(file).catch(() => null);
+    if (code) return handle(code);
+    result.replaceChildren(h('p', { className: 'meta' }, 'Aucun code lu. Reprends la photo plus près et sans reflet, ou tape les chiffres.'));
+  } });
+
   return [h('h2', {}, 'En boutique, vérifie avant d’acheter'),
     h('div', { className: 'viewfinder' }, video),
     h('p', { className: 'center' }, start),
+    field('Ou photographie le code', photo),
     h('form', { className: 'search', onsubmit: (e) => { e.preventDefault(); stopCamera?.(); handle(manual.value); } }, manual, h('button', {}, 'Vérifier')),
     result];
 }
