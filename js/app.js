@@ -275,29 +275,41 @@ function editForm(d) {
 }
 
 function filmPicker(d) {
-  const results = h('div', { className: 'grid pick' });
-  const input = h('input', { type: 'search', placeholder: 'Titre du film', enterKeyHint: 'search' });
+  const results = h('div', { className: 'suggestions', 'aria-live': 'polite' });
+  const cache = new Map();
   let request = 0;
+  let timer;
 
-  async function lookup(e) {
-    e.preventDefault();
+  const row = (m) => {
+    const mine = discs.find((x) => x.status === 'owned' && x.films.some((f) => f.tmdbId === m.tmdbId));
+    return h('button', { className: 'suggestion', onclick: () => { clearTimeout(timer); request++; confirmFilm(d, m); } },
+      m.posterPath ? h('img', { src: tmdb.imageUrl(m.posterPath, 'w154'), alt: '' }) : h('div', { className: 'noposter' }),
+      h('span', {}, h('strong', {}, m.title), h('small', {}, m.year),
+        mine && h('small', { className: 'have' }, `Déjà dans ta collection en ${mine.formats.map((f) => FORMATS[f]).join(' et ')}`)));
+  };
+
+  // Les anciennes suggestions restent affichées pendant la recherche, pour éviter tout clignotement.
+  async function suggest() {
+    clearTimeout(timer);
     const q = input.value.trim();
-    if (!q) return;
     const mine = ++request;
-    input.blur();
-    results.replaceChildren(h('p', {}, 'Recherche…'));
+    if (q.length < 2) return results.replaceChildren();
     try {
-      const found = await tmdb.search(q);
+      const found = cache.get(q) || await tmdb.search(q);
+      cache.set(q, found);
       if (mine !== request) return;
-      results.replaceChildren(...(found.length ? found.map((m) => h('button', { className: 'card', onclick: () => confirmFilm(d, m) },
-        coverEl(m.posterPath && tmdb.imageUrl(m.posterPath, 'w185'), m.title), h('strong', {}, m.title), h('small', {}, m.year)))
-        : [h('p', {}, 'Rien trouvé. Essaie un autre titre ou saisis-le à la main.')]));
-    } catch (err) { results.replaceChildren(h('p', { className: 'error' }, err.message)); }
+      results.replaceChildren(...(found.length ? found.map(row) : [h('p', { className: 'meta' }, `Aucun film pour « ${q} ». Continue d’écrire, ou saisis-le à la main.`)]));
+    } catch (err) {
+      if (mine === request) results.replaceChildren(h('p', { className: 'error' }, err.message));
+    }
   }
+
+  const input = h('input', { type: 'search', placeholder: 'Commence à écrire le titre', 'aria-label': 'Titre du film', enterKeyHint: 'search', autocomplete: 'off',
+    oninput: () => { clearTimeout(timer); timer = setTimeout(suggest, 250); } });
 
   openSheet(
     h('h2', {}, 'Quel film ?'),
-    h('form', { className: 'search', onsubmit: lookup }, input, h('button', { className: 'primary' }, 'Chercher')),
+    h('form', { className: 'search', onsubmit: (e) => { e.preventDefault(); input.blur(); suggest(); } }, input),
     results,
     h('div', { className: 'actions' },
       h('button', { onclick: () => manualFilm(d, input.value) }, 'Saisir à la main'),

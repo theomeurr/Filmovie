@@ -1,5 +1,5 @@
 // Coquille de l'application disponible hors ligne. Changer VERSION à chaque mise à jour.
-const VERSION = 'filmovie-v5';
+const VERSION = 'filmovie-v6';
 const ASSETS = ['./', 'index.html', 'styles.css', 'manifest.webmanifest', 'js/app.js', 'js/db.js', 'js/tmdb.js', 'js/scanner.js', 'js/tint.js',
   'vendor/zxing.min.js', 'icons/icon.svg', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png',
   'fonts/bricolage-grotesque-latin-wght-normal.woff2', 'fonts/bricolage-grotesque-latin-ext-wght-normal.woff2',
