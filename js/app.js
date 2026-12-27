@@ -1,6 +1,7 @@
 import { allDiscs, saveDisc, deleteDisc, saveMany } from './db.js';
 import * as tmdb from './tmdb.js';
 import { startScan, scanPhoto } from './scanner.js';
+import { tintOf } from './tint.js';
 
 const FORMATS = { dvd: 'DVD', bd: 'Blu-ray', uhd: '4K UHD' };
 const CONDITIONS = ['Neuf sous blister', 'Comme neuf', 'Bon', 'Usé'];
@@ -41,21 +42,44 @@ const sortTitle = (t) => t.replace(/^(le |la |les |l'|l’|un |une |the |a )/i, 
 const directors = (d) => [...new Set(d.films.map((f) => f.director).filter(Boolean))].join(', ');
 const coverOf = (d) => d.cover || d.films.find((f) => f.cover)?.cover || '';
 const coverEl = (src, title) => src ? h('img', { src, alt: title, loading: 'lazy' }) : h('div', { className: 'noposter' }, title);
-const badges = (d) => h('p', { className: 'badges' },
-  d.formats.map((f) => h('span', { className: `badge ${f}` }, FORMATS[f])),
-  d.type === 'coffret' && h('span', { className: 'badge' }, `Coffret · ${d.films.length} films`),
-  d.steelbook && h('span', { className: 'badge' }, 'Steelbook'),
-  d.collector && h('span', { className: 'badge' }, 'Collector'));
+// La couleur vient d'une donnée enregistrée (ou importée) : on n'accepte qu'un code hexadécimal.
+const tintStyle = (d) => (/^#[0-9a-f]{6}$/.test(d.tint) ? `--tint:${d.tint}` : '');
+const tags = (d) => h('span', { className: 'tags' },
+  d.formats.map((f) => h('span', { className: 'tag solid' }, FORMATS[f])),
+  d.type === 'coffret' && h('span', { className: 'tag' }, `Coffret ${d.films.length} films`),
+  d.steelbook && h('span', { className: 'tag' }, 'Steelbook'),
+  d.collector && h('span', { className: 'tag' }, 'Collector'));
+// Un coffret montre jusqu'à trois affiches empilées, un film unique une seule.
+function coverStack(d) {
+  const covers = d.type === 'coffret' ? d.films.map((f) => f.cover).filter(Boolean).slice(0, 3) : [];
+  return h('span', { className: `stack n${Math.max(1, covers.length)}` },
+    covers.length > 1 ? covers.map((c) => coverEl(c, '')) : coverEl(coverOf(d), covers.length ? '' : d.title));
+}
+const plural = (n, word) => `${n} ${word}${n > 1 ? 's' : ''}`;
 
 async function reload() {
   discs = await allDiscs();
   render();
+  // Teintes manquantes (nouveaux disques ou fiches d'une version précédente).
+  const missing = discs.filter((d) => !d.tint && coverOf(d));
+  for (const d of missing) {
+    try { d.tint = await tintOf(coverOf(d)); await saveDisc(d); } catch { /* image illisible : teinte neutre */ }
+  }
+  if (missing.length && ['shelf', 'wish'].includes(tab)) render();
 }
 
 function render() {
   stopCamera?.(); stopCamera = null;
   const films = owned().reduce((n, d) => n + d.films.length, 0);
-  document.getElementById('tagline').textContent = `${films} film${films > 1 ? 's' : ''} · ${owned().length} boîtier${owned().length > 1 ? 's' : ''}`;
+  const wishes = discs.filter((d) => d.status === 'wish').length;
+  const [title, subtitle] = {
+    shelf: ['Ma collection', `${plural(films, 'film')}, ${plural(owned().length, 'boîtier')}`],
+    wish: ['Mes envies', wishes ? `${plural(wishes, 'édition')} à trouver` : 'Les éditions que tu guettes'],
+    stats: ['Carnet', 'Ta collection en chiffres'],
+    scan: ['Scanner', 'Vise le code-barres d’un boîtier'],
+  }[tab];
+  document.getElementById('title').textContent = title;
+  document.getElementById('tagline').textContent = subtitle;
   document.querySelectorAll('nav [data-tab]').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
   view.replaceChildren(...({ shelf: collectionView, wish: wishView, stats: statsView, scan: scanView })[tab]());
 }
@@ -71,6 +95,7 @@ function visible(status) {
     year: (a, b) => num(a.films[0]?.year) - num(b.films[0]?.year),
     added: (a, b) => b.addedAt - a.addedAt,
   };
+  if (status === 'wish') return discs.filter((d) => d.status === 'wish').sort(sorters.added);
   return discs.filter((d) => d.status === status
     && (!filters.format || d.formats.includes(filters.format))
     && (!filters.type || d.type === filters.type)
@@ -79,23 +104,29 @@ function visible(status) {
     .sort(sorters[filters.sort]);
 }
 
-function select(key, options) {
-  return h('select', { 'aria-label': key, onchange: (e) => { filters[key] = e.target.value; renderList(); } },
-    options.map(([v, label]) => h('option', { value: v, selected: filters[key] === v }, label)));
+// Pastilles de filtre : un second appui sur la même pastille la désactive.
+function filterChips() {
+  const chip = (key, value, label) => h('button', { className: 'pill', 'aria-pressed': String(filters[key] === value), onclick: () => {
+    filters[key] = filters[key] === value ? '' : value;
+    document.querySelectorAll('.pills .pill').forEach((b, i) => b.setAttribute('aria-pressed', String(filters[defs[i][0]] === defs[i][1])));
+    renderList();
+  } }, label);
+  const defs = [...Object.entries(FORMATS).map(([v, l]) => ['format', v, l]), ['type', 'unique', 'Film unique'], ['type', 'coffret', 'Coffret']];
+  return h('div', { className: 'pills' }, defs.map((d) => chip(...d)));
 }
 
 function collectionView() {
   if (!owned().length) {
     return [h('div', { className: 'empty' },
-      h('p', { className: 'quote' }, 'Ta collection est vide pour l’instant.'),
-      h('button', { className: 'primary', onclick: () => addFlow('owned') }, 'Ajouter mon premier disque'))];
+      h('h2', {}, 'Ajoute ton premier disque'),
+      h('p', {}, 'Scanne son code-barres ou cherche son titre.'),
+      h('div', { className: 'actions' },
+        h('button', { className: 'primary', onclick: () => addFlow('owned') }, 'Chercher un titre'),
+        h('button', { onclick: () => { tab = 'scan'; render(); } }, 'Scanner')))];
   }
   return [
-    h('div', { className: 'filters' },
-      h('input', { type: 'search', placeholder: 'Titre, réalisateur, éditeur…', value: filters.q, oninput: (e) => { filters.q = e.target.value; renderList(); } }),
-      select('format', [['', 'Tous formats'], ...Object.entries(FORMATS)]),
-      select('type', [['', 'Tout'], ['unique', 'Uniques'], ['coffret', 'Coffrets']]),
-      select('sort', [['title', 'Par titre'], ['director', 'Par réalisateur'], ['year', 'Par année'], ['added', 'Récents']])),
+    h('input', { type: 'search', className: 'searchbar', 'aria-label': 'Rechercher', placeholder: 'Titre, réalisateur, éditeur', value: filters.q, oninput: (e) => { filters.q = e.target.value; renderList(); } }),
+    filterChips(),
     h('div', { id: 'list' }, listContent()),
   ];
 }
@@ -106,37 +137,34 @@ function renderList() {
 
 function listContent() {
   const list = visible('owned');
-  if (!list.length) return [h('p', { className: 'empty' }, 'Aucun disque ne correspond.')];
-  return [ficheList(list)];
+  const sort = h('select', { 'aria-label': 'Trier', onchange: (e) => { filters.sort = e.target.value; renderList(); } },
+    [['title', 'Titre'], ['director', 'Réalisateur'], ['year', 'Année'], ['added', 'Ajout récent']]
+      .map(([v, label]) => h('option', { value: v, selected: filters.sort === v }, label)));
+  return [h('div', { className: 'listhead' }, h('span', {}, plural(list.length, 'boîtier')), sort),
+    list.length ? ficheList(list) : h('p', { className: 'empty' }, 'Aucun disque ne correspond à ces filtres.')];
 }
 
-// Une fiche par boîtier : affiche, titre, puis les informations utiles en clair.
+// Une fiche par boîtier, à la couleur de son affiche.
 const ficheList = (list) => h('ul', { className: 'fiches' }, list.map((d) => {
   const [first] = d.films;
   const coffret = d.type === 'coffret';
   const seen = d.films.filter((f) => f.seen).length;
   const status = d.status === 'owned' && [
-    seen && (coffret ? `${seen}/${d.films.length} vus` : 'Vu'),
-    !coffret && first?.rating && '★'.repeat(first.rating),
-  ].filter(Boolean).join(' · ');
-  return h('li', {}, h('button', { className: 'fiche', onclick: () => discSheet(d) },
-    coverEl(coverOf(d), ''),
+    seen > 0 && (coffret ? `${seen} sur ${d.films.length} vus` : 'Vu'),
+    !coffret && first?.rating > 0 && '★'.repeat(first.rating),
+  ].filter(Boolean).join('  ');
+  return h('li', {}, h('button', { className: 'fiche', style: tintStyle(d), onclick: () => discSheet(d) },
+    coverStack(d),
     h('span', { className: 'infos' },
       h('strong', {}, d.title),
-      h('span', {}, [directors(d), !coffret && first?.year].filter(Boolean).join(' · ')),
-      coffret && h('span', { className: 'contenu' }, d.films.map((f) => f.title).join(', ')),
-      h('span', { className: 'badges' },
-        d.formats.map((f) => h('span', { className: 'badge' }, FORMATS[f])),
-        coffret && h('span', { className: 'badge alt' }, `Coffret · ${d.films.length} films`),
-        d.steelbook && h('span', { className: 'badge alt' }, 'Steelbook'),
-        d.collector && h('span', { className: 'badge alt' }, 'Collector')),
-      status && h('span', { className: 'status' }, status))));
+      h('span', { className: 'sub' }, coffret ? d.films.map((f) => f.title).join(', ') : [first?.director, first?.year].filter(Boolean).join(', ')),
+      status && h('span', { className: 'status' }, status),
+      tags(d))));
 }));
 
 function wishView() {
   const list = visible('wish');
-  return [h('h2', {}, 'La liste d’envies'),
-    list.length ? ficheList(list) : h('p', { className: 'empty' }, 'Les éditions que tu guettes apparaîtront ici.'),
+  return [list.length ? ficheList(list) : h('p', { className: 'empty' }, 'Rien pour l’instant. Garde ici les disques que tu cherches.'),
     h('p', { className: 'center' }, h('button', { className: 'primary', onclick: () => addFlow('wish') }, 'Ajouter une envie'))];
 }
 
@@ -144,7 +172,9 @@ function wishView() {
 
 function openSheet(...children) {
   stopCamera?.(); stopCamera = null;
-  sheet.replaceChildren(h('button', { className: 'close', 'aria-label': 'Fermer', onclick: () => sheet.close() }, '×'), ...children.flat().filter(Boolean));
+  sheet.style.cssText = '';
+  sheet.replaceChildren(h('button', { className: 'close', 'aria-label': 'Fermer', onclick: () => sheet.close() }, '×'),
+    h('div', { className: 'body' }, ...children.flat().filter(Boolean)));
   if (!sheet.open) sheet.showModal();
   sheet.scrollTop = 0;
 }
@@ -152,18 +182,19 @@ sheet.addEventListener('close', () => { stopCamera?.(); stopCamera = null; docum
 
 function discSheet(d) {
   const update = async () => { await saveDisc(d); await reload(); discSheet(d); };
-  const info = [d.publisher && `Éditeur : ${d.publisher}`, d.zone && `Zone : ${d.zone}`, d.condition && `État : ${d.condition}`, d.barcode && `Code-barres : ${d.barcode}`].filter(Boolean);
+  const info = [['Éditeur', d.publisher], ['Zone', d.zone], ['État', d.condition], ['Code-barres', d.barcode]].filter(([, v]) => v);
   openSheet(
-    h('div', { className: 'hero' }, coverEl(coverOf(d), d.title)),
-    h('h2', {}, d.title),
-    badges(d),
-    info.length > 0 && h('p', { className: 'meta' }, info.join(' · ')),
+    h('div', { className: 'cover' }, coverStack(d),
+      h('h2', {}, d.title),
+      d.type === 'unique' && h('p', {}, [d.films[0]?.director, d.films[0]?.year].filter(Boolean).join(', ')),
+      tags(d)),
+    info.length > 0 && h('dl', {}, info.map(([k, v]) => h('div', {}, h('dt', {}, k), h('dd', {}, v)))),
     d.notes && h('p', { className: 'notes' }, d.notes),
-    d.films.map((f) => h('article', { className: 'film' },
+    d.films.map((f) => h('article', { className: `film ${d.type}` },
       d.type === 'coffret' && coverEl(f.cover, f.title),
       h('div', {},
-        h('h3', {}, f.title, f.year && h('em', {}, ` ${f.year}`)),
-        h('p', { className: 'meta' }, [f.director, f.runtime && `${f.runtime} min`, f.genres?.join(', ')].filter(Boolean).join(' · ')),
+        d.type === 'coffret' && h('h3', {}, f.title),
+        h('p', { className: 'meta' }, [d.type === 'coffret' && f.director, d.type === 'coffret' && f.year, f.runtime && `${f.runtime} min`, f.genres?.join(', ')].filter(Boolean).join(', ')),
         d.status === 'owned' && h('div', { className: 'rating' },
           h('label', {}, h('input', { type: 'checkbox', checked: !!f.seen, onchange: (e) => { f.seen = e.target.checked; update(); } }), ' Vu'),
           [1, 2, 3, 4, 5].map((n) => h('button', { className: n <= (f.rating || 0) ? 'star on' : 'star', 'aria-label': `${n} sur 5`, onclick: () => { f.rating = f.rating === n ? 0 : n; update(); } }, '★')))))),
@@ -174,6 +205,7 @@ function discSheet(d) {
         if (!confirm(`Retirer « ${d.title} » de la collection ?`)) return;
         await deleteDisc(d.id); sheet.close(); await reload();
       } }, 'Retirer')));
+  sheet.style.cssText = tintStyle(d);
 }
 
 /* ---------- Ajout et édition ---------- */
@@ -190,6 +222,7 @@ function quickAdd(barcode) {
 
 async function persist(d) {
   delete d.quick;
+  delete d.tint; // recalculée depuis l'affiche au rechargement
   if (d.type === 'unique') d.title = d.films[0].title;
   d.title = d.title.trim() || d.films[0].title;
   await saveDisc(d);
@@ -359,7 +392,7 @@ function scanView() {
     // Un UPC-A (12 chiffres) est parfois lu comme un EAN-13 préfixé d'un zéro.
     const norm = (c) => (c || '').replace(/^0+/, '');
     const match = discs.find((d) => norm(d.barcode) === norm(code));
-    const again = h('button', { onclick: () => { render(); view.querySelector('.viewfinder + p button').click(); } }, 'Scanner le suivant');
+    const again = h('button', { onclick: () => { render(); view.querySelector('.viewfinder button').click(); } }, 'Scanner le suivant');
     result.replaceChildren(...[h('p', { className: 'meta' }, code), ...(match
       ? [h('p', { className: 'quote' }, match.status === 'owned' ? `Tu l’as déjà : ${match.title}` : `Dans tes envies : ${match.title}`),
         h('button', { className: 'primary', onclick: () => discSheet(match) }, 'Voir la fiche'),
@@ -394,12 +427,10 @@ function scanView() {
     result.replaceChildren(h('p', { className: 'meta' }, 'Aucun code lu. Reprends la photo plus près et sans reflet, ou tape les chiffres.'));
   } });
 
-  return [h('h2', {}, 'Scanne un boîtier'),
-    h('div', { className: 'viewfinder' }, video),
-    h('p', { className: 'center' }, start),
-    field('Ou photographie le code', photo),
-    h('form', { className: 'search', onsubmit: (e) => { e.preventDefault(); stopCamera?.(); handle(manual.value); } }, manual, h('button', {}, 'Vérifier')),
-    result];
+  return [h('div', { className: 'viewfinder' }, video, start),
+    result,
+    field('Photo du code', photo),
+    h('form', { className: 'search', onsubmit: (e) => { e.preventDefault(); stopCamera?.(); handle(manual.value); } }, manual, h('button', {}, 'Vérifier'))];
 }
 
 /* ---------- Carnet (statistiques) ---------- */
@@ -412,16 +443,17 @@ function statsView() {
   const bars = (title, entries) => entries.length > 0 && h('section', {}, h('h3', {}, title),
     entries.map(([label, n]) => h('div', { className: 'bar' }, h('span', {}, label),
       h('i', { style: `width:${(n / Math.max(...entries.map((e) => e[1]))) * 100}%` }), h('b', {}, n))));
+  const boxes = list.filter((d) => d.type === 'coffret').length;
   const seen = films.filter((f) => f.seen).length;
   const rated = films.filter((f) => f.rating);
   const figure = (n, label) => h('div', {}, h('b', {}, n), h('span', {}, label));
 
-  return [h('h2', {}, 'Le carnet'),
+  return [
     h('div', { className: 'figures' },
       figure(films.length, 'films'), figure(list.length, 'boîtiers'),
-      figure(list.filter((d) => d.type === 'coffret').length, 'coffrets'),
+      figure(boxes, boxes > 1 ? 'coffrets' : 'coffret'),
       figure(films.length ? `${Math.round((seen / films.length) * 100)} %` : '—', 'vus'),
-      figure(rated.length ? (rated.reduce((s, f) => s + f.rating, 0) / rated.length).toFixed(1) : '—', 'note moyenne')),
+      figure(rated.length ? (rated.reduce((s, f) => s + f.rating, 0) / rated.length).toFixed(1).replace('.', ',') : '—', 'note moyenne')),
     bars('Formats', tally(list.flatMap((d) => d.formats.map((f) => FORMATS[f])))),
     bars('Cinéastes', top(tally(films.flatMap((f) => f.director?.split(', '))))),
     bars('Décennies', tally(films.map((f) => f.year && `${String(f.year).slice(0, 3)}0`)).sort()),
