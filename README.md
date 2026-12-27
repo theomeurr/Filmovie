@@ -1,0 +1,38 @@
+# Filmovie
+
+Application web (PWA) pour suivre une collection de DVD, Blu-ray et 4K : films uniques et coffrets,
+liste d'envies, détails d'édition, notes et statistiques. Présentée comme une étagère.
+
+## Lancer en local
+
+```bash
+python3 -m http.server 8000
+```
+
+Puis ouvrir http://localhost:8000. Aucune compilation ni dépendance à installer.
+
+## Mettre en ligne
+
+N'importe quel hébergement statique en HTTPS (GitHub Pages, Netlify…). HTTPS est nécessaire pour
+la caméra, le mode hors ligne et l'installation sur le téléphone.
+
+- iPhone : Safari → Partager → « Sur l'écran d'accueil »
+- Android : Chrome → menu → « Installer l'application »
+
+## Affiches
+
+Dans les réglages (⚙), coller une clé API gratuite de [TMDB](https://www.themoviedb.org/settings/api).
+Sans clé, les fiches se saisissent à la main avec une photo de la jaquette.
+
+## Données
+
+Tout reste sur l'appareil (IndexedDB). Penser à exporter une sauvegarde depuis les réglages.
+
+## Code-barres
+
+Le scan retrouve un disque déjà enregistré, ou associe le code à un nouveau. Il n'identifie pas
+le film tout seul.
+
+Après une modification des fichiers, changer `VERSION` dans `sw.js`.
+
+This product uses the TMDB API but is not endorsed or certified by TMDB.
