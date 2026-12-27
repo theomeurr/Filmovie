@@ -1,5 +1,5 @@
 // Coquille de l'application disponible hors ligne. Changer VERSION à chaque mise à jour.
-const VERSION = 'filmovie-v2';
+const VERSION = 'filmovie-v3';
 const ASSETS = ['./', 'index.html', 'styles.css', 'manifest.webmanifest', 'js/app.js', 'js/db.js', 'js/tmdb.js', 'js/scanner.js',
   'vendor/zxing.min.js', 'icons/icon.svg', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png',
   'fonts/cormorant-garamond-latin-500-normal.woff2', 'fonts/cormorant-garamond-latin-600-normal.woff2',

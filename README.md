@@ -32,8 +32,8 @@ Tout reste sur l'appareil (IndexedDB). Penser à exporter une sauvegarde depuis 
 
 ## Code-barres
 
-Le scan retrouve un disque déjà enregistré, ou associe le code à un nouveau. Il n'identifie pas
-le film tout seul.
+Un code inconnu ouvre directement l'ajout : on tape le titre, on choisit l'affiche et le format.
+Un code connu renvoie à la fiche. Le film n'est pas identifié à partir du code seul.
 
 Après une modification des fichiers, changer `VERSION` dans `sw.js`.
 

@@ -136,7 +136,7 @@ function openSheet(...children) {
   if (!sheet.open) sheet.showModal();
   sheet.scrollTop = 0;
 }
-sheet.addEventListener('close', () => { stopCamera?.(); stopCamera = null; document.body.append(document.getElementById('toast')); if (tab === 'scan') render(); });
+sheet.addEventListener('close', () => { stopCamera?.(); stopCamera = null; document.body.append(document.getElementById('toast')); });
 
 function discSheet(d) {
   const update = async () => { await saveDisc(d); await reload(); discSheet(d); };
@@ -170,7 +170,29 @@ function addFlow(status, barcode = '') {
   editForm({ id: uid(), type: 'unique', status, title: '', formats: ['bd'], films: [], barcode, addedAt: Date.now() });
 }
 
+// Ajout rapide après un scan : on passe directement à la recherche du film.
+function quickAdd(barcode) {
+  const d = { id: uid(), type: 'unique', status: 'owned', title: '', formats: [localStorage.getItem('lastFormat') || 'bd'], films: [], barcode, addedAt: Date.now(), quick: true };
+  filmPicker(d);
+}
+
+async function persist(d) {
+  delete d.quick;
+  if (d.type === 'unique') d.title = d.films[0].title;
+  d.title = d.title.trim() || d.films[0].title;
+  d.color = d.films[0].color || '';
+  await saveDisc(d);
+  navigator.storage?.persist?.();
+  sheet.close(); await reload();
+  toast(d.status === 'wish' ? 'Ajouté à tes envies.' : 'Rangé sur l’étagère.');
+}
+
 function field(label, input) { return h('label', { className: 'field' }, h('span', {}, label), input); }
+
+const formatChips = (d) => h('fieldset', {}, h('legend', {}, 'Format'), Object.entries(FORMATS).map(([v, l]) =>
+  h('label', { className: 'chip' }, h('input', { type: 'checkbox', checked: d.formats.includes(v), onchange: (e) => {
+    d.formats = Object.keys(FORMATS).filter((k) => (k === v ? e.target.checked : d.formats.includes(k)));
+  } }), l)));
 
 function editForm(d) {
   const isNew = !discs.some((x) => x.id === d.id);
@@ -191,10 +213,7 @@ function editForm(d) {
       h('button', { 'aria-label': `Retirer ${f.title}`, onclick: () => { d.films.splice(i, 1); redraw(); } }, '×'))),
     (d.type === 'coffret' || !d.films.length) && h('button', { className: 'primary wide', onclick: () => filmPicker(d) },
       d.films.length ? 'Ajouter un autre film' : 'Chercher le film'),
-    h('fieldset', {}, h('legend', {}, 'Format'), Object.entries(FORMATS).map(([v, l]) =>
-      h('label', { className: 'chip' }, h('input', { type: 'checkbox', checked: d.formats.includes(v), onchange: (e) => {
-        d.formats = Object.keys(FORMATS).filter((k) => (k === v ? e.target.checked : d.formats.includes(k)));
-      } }), l))),
+    formatChips(d),
     h('details', { open: !!(d.publisher || d.zone || d.condition || d.notes || d.steelbook || d.collector || d.barcode) },
       h('summary', {}, 'Détails de l’édition'),
       h('div', {}, toggle('steelbook', 'Steelbook'), toggle('collector', 'Collector')),
@@ -207,13 +226,7 @@ function editForm(d) {
     h('div', { className: 'actions' }, h('button', { className: 'primary', onclick: async () => {
       if (!d.films.length) return toast('Ajoute au moins un film.');
       if (!d.formats.length) return toast('Choisis un format.');
-      if (d.type === 'unique') d.title = d.films[0].title;
-      d.title = d.title.trim() || d.films[0].title;
-      d.color = d.films[0].color || '';
-      await saveDisc(d);
-      navigator.storage?.persist?.();
-      sheet.close(); await reload();
-      toast(d.status === 'wish' ? 'Ajouté à tes envies.' : 'Rangé sur l’étagère.');
+      await persist(d);
     } }, 'Enregistrer')));
 }
 
@@ -244,7 +257,7 @@ function filmPicker(d) {
     results,
     h('div', { className: 'actions' },
       h('button', { onclick: () => manualFilm(d, input.value) }, 'Saisir à la main'),
-      h('button', { onclick: () => editForm(d) }, 'Retour')));
+      h('button', { onclick: () => (d.quick ? sheet.close() : editForm(d)) }, d.quick ? 'Annuler' : 'Retour')));
   input.focus();
 }
 
@@ -261,20 +274,30 @@ async function confirmFilm(d, found) {
   const others = h('div', { className: 'strip' });
   show();
 
-  const validate = h('button', { className: 'primary', onclick: async () => {
-    validate.disabled = true;
+  async function accept(button, status) {
+    if (d.quick && !d.formats.length) return toast('Choisis un format.');
+    button.disabled = true;
     const { posterPath, ...data } = film;
     try { if (path) Object.assign(data, await tmdb.prepareCover(tmdb.imageUrl(path))); }
     catch { toast('Affiche non téléchargée, film ajouté sans image.'); }
     d.films.push(data);
-    editForm(d);
-  } }, 'C’est la bonne');
+    if (!d.quick) return editForm(d);
+    localStorage.setItem('lastFormat', d.formats.at(-1));
+    if (status === 'coffret') { d.type = 'coffret'; delete d.quick; return editForm(d); }
+    d.status = status;
+    await persist(d);
+  }
+  const action = (label, status, props = {}) => h('button', { ...props, onclick: (e) => accept(e.target, status) }, label);
 
   openSheet(
     h('h2', {}, film.title, film.year && h('em', {}, ` ${film.year}`)),
     h('p', { className: 'meta' }, film.director),
     hero, others,
-    h('div', { className: 'actions' }, validate,
+    d.quick && formatChips(d),
+    h('div', { className: 'actions' },
+      d.quick
+        ? [action('Ajouter à ma collection', 'owned', { className: 'primary' }), action('En envie', 'wish'), action('C’est un coffret', 'coffret')]
+        : action('C’est la bonne', 'owned', { className: 'primary' }),
       h('button', { onclick: async (e) => {
         e.target.disabled = true;
         try {
@@ -325,13 +348,15 @@ function scanView() {
     // Un UPC-A (12 chiffres) est parfois lu comme un EAN-13 préfixé d'un zéro.
     const norm = (c) => (c || '').replace(/^0+/, '');
     const match = discs.find((d) => norm(d.barcode) === norm(code));
+    const again = h('button', { onclick: () => { render(); view.querySelector('.viewfinder + p button').click(); } }, 'Scanner le suivant');
     result.replaceChildren(...[h('p', { className: 'meta' }, code), ...(match
       ? [h('p', { className: 'quote' }, match.status === 'owned' ? `Tu l’as déjà : ${match.title}` : `Dans tes envies : ${match.title}`),
-        h('button', { className: 'primary', onclick: () => discSheet(match) }, 'Voir la fiche')]
-      : [h('p', { className: 'quote' }, 'Pas encore dans ta collection.'),
-        h('button', { className: 'primary', onclick: () => addFlow('owned', code) }, 'L’ajouter'),
-        h('button', { onclick: () => addFlow('wish', code) }, 'En envie')]),
-    h('button', { onclick: () => render() }, 'Scanner un autre')]);
+        h('button', { className: 'primary', onclick: () => discSheet(match) }, 'Voir la fiche'),
+        h('button', { onclick: () => quickAdd(code) }, 'Ajouter un autre exemplaire')]
+      : [h('p', { className: 'quote' }, 'Nouveau code.'),
+        h('button', { className: 'primary', onclick: () => quickAdd(code) }, 'Ajouter ce disque')]),
+    again]);
+    if (!match) quickAdd(code);
   }
 
   const start = h('button', { className: 'primary', onclick: async () => {
@@ -358,7 +383,7 @@ function scanView() {
     result.replaceChildren(h('p', { className: 'meta' }, 'Aucun code lu. Reprends la photo plus près et sans reflet, ou tape les chiffres.'));
   } });
 
-  return [h('h2', {}, 'En boutique, vérifie avant d’acheter'),
+  return [h('h2', {}, 'Scanne un boîtier'),
     h('div', { className: 'viewfinder' }, video),
     h('p', { className: 'center' }, start),
     field('Ou photographie le code', photo),
