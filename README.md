@@ -13,8 +13,10 @@ Puis ouvrir http://localhost:8000. Aucune compilation ni dépendance à installe
 
 ## Mettre en ligne
 
-N'importe quel hébergement statique en HTTPS (GitHub Pages, Netlify…). HTTPS est nécessaire pour
-la caméra, le mode hors ligne et l'installation sur le téléphone.
+GitHub Pages : dans le dépôt, *Settings → Pages → Build and deployment*, choisir
+*Deploy from a branch*, la branche par défaut et le dossier `/ (root)`, puis *Save*.
+L'app est alors servie sur https://theomeurr.github.io/Filmovie/. Chaque push sur cette branche
+la met à jour.
 
 - iPhone : Safari → Partager → « Sur l'écran d'accueil »
 - Android : Chrome → menu → « Installer l'application »
