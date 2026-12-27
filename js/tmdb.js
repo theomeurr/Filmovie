@@ -46,7 +46,7 @@ export async function posters(tmdbId) {
   return data.posters.slice(0, 18).map((p) => p.file_path);
 }
 
-// Réduit une image (URL ou fichier) en data URL JPEG et en tire la couleur de la tranche.
+// Réduit une image (URL ou fichier) en data URL JPEG.
 export async function prepareCover(source) {
   const blob = source instanceof Blob ? source : await (await fetch(source)).blob();
   const bmp = await createImageBitmap(blob);
@@ -55,21 +55,5 @@ export async function prepareCover(source) {
   canvas.height = Math.round(bmp.height * (canvas.width / bmp.width));
   const ctx = canvas.getContext('2d');
   ctx.drawImage(bmp, 0, 0, canvas.width, canvas.height);
-  return { cover: canvas.toDataURL('image/jpeg', 0.82), color: dominant(canvas) };
-}
-
-function dominant(source) {
-  const c = document.createElement('canvas');
-  c.width = c.height = 16;
-  const ctx = c.getContext('2d');
-  ctx.drawImage(source, 0, 0, 16, 16);
-  const px = ctx.getImageData(0, 0, 16, 16).data;
-  let r = 0, g = 0, b = 0, total = 0;
-  for (let i = 0; i < px.length; i += 4) {
-    const w = Math.max(px[i], px[i + 1], px[i + 2]) - Math.min(px[i], px[i + 1], px[i + 2]) + 8;
-    r += px[i] * w; g += px[i + 1] * w; b += px[i + 2] * w; total += w;
-  }
-  // Assombrie pour que le titre ivoire reste lisible.
-  const f = Math.min(1, 95 / Math.max(r / total, g / total, b / total, 1));
-  return '#' + [r, g, b].map((v) => Math.round((v / total) * f).toString(16).padStart(2, '0')).join('');
+  return { cover: canvas.toDataURL('image/jpeg', 0.82) };
 }

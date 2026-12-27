@@ -1,7 +1,7 @@
 # Filmovie
 
 Application web (PWA) pour suivre une collection de DVD, Blu-ray et 4K : films uniques et coffrets,
-liste d'envies, détails d'édition, notes et statistiques. Présentée comme une étagère.
+liste d'envies, détails d'édition, notes et statistiques. Présentée en liste de fiches.
 
 ## Lancer en local
 

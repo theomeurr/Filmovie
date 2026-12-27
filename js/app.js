@@ -8,7 +8,7 @@ const view = document.getElementById('view');
 const sheet = document.getElementById('sheet');
 let discs = [];
 let tab = 'shelf';
-const filters = { q: '', format: '', type: '', sort: 'title', mode: 'spines' };
+const filters = { q: '', format: '', type: '', sort: 'title' };
 let stopCamera = null;
 
 // Petit constructeur de DOM : tout texte passe par des nœuds texte (pas d'innerHTML).
@@ -57,10 +57,10 @@ function render() {
   const films = owned().reduce((n, d) => n + d.films.length, 0);
   document.getElementById('tagline').textContent = `${films} film${films > 1 ? 's' : ''} · ${owned().length} boîtier${owned().length > 1 ? 's' : ''}`;
   document.querySelectorAll('nav [data-tab]').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
-  view.replaceChildren(...({ shelf: shelfView, wish: wishView, stats: statsView, scan: scanView })[tab]());
+  view.replaceChildren(...({ shelf: collectionView, wish: wishView, stats: statsView, scan: scanView })[tab]());
 }
 
-/* ---------- Étagère ---------- */
+/* ---------- Collection ---------- */
 
 function visible(status) {
   const q = filters.q.toLowerCase();
@@ -84,20 +84,18 @@ function select(key, options) {
     options.map(([v, label]) => h('option', { value: v, selected: filters[key] === v }, label)));
 }
 
-function shelfView() {
+function collectionView() {
   if (!owned().length) {
     return [h('div', { className: 'empty' },
-      h('p', { className: 'quote' }, '« Une étagère vide est un film qui n’a pas commencé. »'),
-      h('button', { className: 'primary', onclick: () => addFlow('owned') }, 'Ranger mon premier disque'))];
+      h('p', { className: 'quote' }, 'Ta collection est vide pour l’instant.'),
+      h('button', { className: 'primary', onclick: () => addFlow('owned') }, 'Ajouter mon premier disque'))];
   }
   return [
     h('div', { className: 'filters' },
       h('input', { type: 'search', placeholder: 'Titre, réalisateur, éditeur…', value: filters.q, oninput: (e) => { filters.q = e.target.value; renderList(); } }),
       select('format', [['', 'Tous formats'], ...Object.entries(FORMATS)]),
       select('type', [['', 'Tout'], ['unique', 'Uniques'], ['coffret', 'Coffrets']]),
-      select('sort', [['title', 'Par titre'], ['director', 'Par réalisateur'], ['year', 'Par année'], ['added', 'Récents']]),
-      h('button', { onclick: () => { filters.mode = filters.mode === 'spines' ? 'posters' : 'spines'; render(); } },
-        filters.mode === 'spines' ? 'Affiches' : 'Tranches')),
+      select('sort', [['title', 'Par titre'], ['director', 'Par réalisateur'], ['year', 'Par année'], ['added', 'Récents']])),
     h('div', { id: 'list' }, listContent()),
   ];
 }
@@ -109,22 +107,36 @@ function renderList() {
 function listContent() {
   const list = visible('owned');
   if (!list.length) return [h('p', { className: 'empty' }, 'Aucun disque ne correspond.')];
-  if (filters.mode === 'posters') return [posterGrid(list)];
-  return [h('div', { className: 'shelf' }, list.map((d) => h('button', {
-    className: `spine ${d.type} ${d.formats.at(-1)}`,
-    style: `--c:${d.color || '#3b2f28'};--h:${d.formats.includes('dvd') ? 232 : 214}px`,
-    title: d.title, onclick: () => discSheet(d),
-  }, h('span', { className: 'cap' }, FORMATS[d.formats.at(-1)]), h('span', { className: 'label' }, d.title))))];
+  return [ficheList(list)];
 }
 
-const posterGrid = (list) => h('div', { className: 'grid' }, list.map((d) =>
-  h('button', { className: `card ${d.type}`, onclick: () => discSheet(d) },
-    coverEl(coverOf(d), d.title), h('strong', {}, d.title), h('small', {}, d.formats.map((f) => FORMATS[f]).join(' + ')))));
+// Une fiche par boîtier : affiche, titre, puis les informations utiles en clair.
+const ficheList = (list) => h('ul', { className: 'fiches' }, list.map((d) => {
+  const [first] = d.films;
+  const coffret = d.type === 'coffret';
+  const seen = d.films.filter((f) => f.seen).length;
+  const status = d.status === 'owned' && [
+    seen && (coffret ? `${seen}/${d.films.length} vus` : 'Vu'),
+    !coffret && first?.rating && '★'.repeat(first.rating),
+  ].filter(Boolean).join(' · ');
+  return h('li', {}, h('button', { className: 'fiche', onclick: () => discSheet(d) },
+    coverEl(coverOf(d), ''),
+    h('span', { className: 'infos' },
+      h('strong', {}, d.title),
+      h('span', {}, [directors(d), !coffret && first?.year].filter(Boolean).join(' · ')),
+      coffret && h('span', { className: 'contenu' }, d.films.map((f) => f.title).join(', ')),
+      h('span', { className: 'badges' },
+        d.formats.map((f) => h('span', { className: 'badge' }, FORMATS[f])),
+        coffret && h('span', { className: 'badge alt' }, `Coffret · ${d.films.length} films`),
+        d.steelbook && h('span', { className: 'badge alt' }, 'Steelbook'),
+        d.collector && h('span', { className: 'badge alt' }, 'Collector')),
+      status && h('span', { className: 'status' }, status))));
+}));
 
 function wishView() {
   const list = visible('wish');
   return [h('h2', {}, 'La liste d’envies'),
-    list.length ? posterGrid(list) : h('p', { className: 'empty' }, 'Les éditions que tu guettes apparaîtront ici.'),
+    list.length ? ficheList(list) : h('p', { className: 'empty' }, 'Les éditions que tu guettes apparaîtront ici.'),
     h('p', { className: 'center' }, h('button', { className: 'primary', onclick: () => addFlow('wish') }, 'Ajouter une envie'))];
 }
 
@@ -156,7 +168,7 @@ function discSheet(d) {
           h('label', {}, h('input', { type: 'checkbox', checked: !!f.seen, onchange: (e) => { f.seen = e.target.checked; update(); } }), ' Vu'),
           [1, 2, 3, 4, 5].map((n) => h('button', { className: n <= (f.rating || 0) ? 'star on' : 'star', 'aria-label': `${n} sur 5`, onclick: () => { f.rating = f.rating === n ? 0 : n; update(); } }, '★')))))),
     h('div', { className: 'actions' },
-      d.status === 'wish' && h('button', { className: 'primary', onclick: () => { d.status = 'owned'; d.addedAt = Date.now(); update(); toast('Rangé sur l’étagère.'); } }, 'Je l’ai acheté'),
+      d.status === 'wish' && h('button', { className: 'primary', onclick: () => { d.status = 'owned'; d.addedAt = Date.now(); update(); toast('Ajouté à ta collection.'); } }, 'Je l’ai acheté'),
       h('button', { onclick: () => editForm(structuredClone(d)) }, 'Modifier'),
       h('button', { className: 'danger', onclick: async () => {
         if (!confirm(`Retirer « ${d.title} » de la collection ?`)) return;
@@ -180,11 +192,10 @@ async function persist(d) {
   delete d.quick;
   if (d.type === 'unique') d.title = d.films[0].title;
   d.title = d.title.trim() || d.films[0].title;
-  d.color = d.films[0].color || '';
   await saveDisc(d);
   navigator.storage?.persist?.();
   sheet.close(); await reload();
-  toast(d.status === 'wish' ? 'Ajouté à tes envies.' : 'Rangé sur l’étagère.');
+  toast(d.status === 'wish' ? 'Ajouté à tes envies.' : 'Ajouté à ta collection.');
 }
 
 function field(label, input) { return h('label', { className: 'field' }, h('span', {}, label), input); }
