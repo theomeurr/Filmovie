@@ -21,6 +21,15 @@ la met à jour.
 - iPhone : Safari → Partager → « Sur l'écran d'accueil »
 - Android : Chrome → menu → « Installer l'application »
 
+## App iPhone
+
+Le projet Xcode est dans `ios/App/App.xcodeproj` (Capacitor 8, sans Node à installer). À chaque
+compilation, il recopie les fichiers web de la racine : une seule version du code pour le site et l'app.
+Le scanner et le partage de la sauvegarde sont natifs (`ios/App/App/*.swift`, appelés par `js/native.js`).
+
+Dans Xcode : *Signing & Capabilities* → choisir son équipe, puis un simulateur ou son iPhone, puis ▶.
+Le simulateur n'a pas de caméra : le scan se teste sur un vrai iPhone.
+
 ## Affiches
 
 Dans les réglages (⚙), coller une clé API gratuite de [TMDB](https://www.themoviedb.org/settings/api).

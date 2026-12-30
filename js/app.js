@@ -2,6 +2,7 @@ import { allDiscs, saveDisc, deleteDisc, saveMany } from './db.js';
 import * as tmdb from './tmdb.js';
 import { startScan, scanPhoto } from './scanner.js';
 import { tintOf } from './tint.js';
+import { isNative, scanNative, shareNative } from './native.js';
 
 const FORMATS = { dvd: 'DVD', bd: 'Blu-ray', uhd: '4K UHD' };
 const CONDITIONS = ['Neuf sous blister', 'Comme neuf', 'Bon', 'Usé'];
@@ -418,6 +419,12 @@ function scanView() {
   const start = h('button', { className: 'primary', onclick: async () => {
     start.disabled = true;
     try {
+      if (isNative) {
+        const code = await scanNative();
+        start.disabled = false;
+        if (code) handle(code);
+        return;
+      }
       const stop = await startScan(video, handle);
       if (!video.isConnected) return stop();
       stopCamera = stop;
@@ -475,7 +482,10 @@ function statsView() {
 /* ---------- Réglages et sauvegarde ---------- */
 
 async function exportData() {
-  const file = new File([JSON.stringify({ app: 'filmovie', version: 1, discs })], `filmovie-${new Date().toISOString().slice(0, 10)}.json`, { type: 'application/json' });
+  const content = JSON.stringify({ app: 'filmovie', version: 1, discs });
+  const name = `filmovie-${new Date().toISOString().slice(0, 10)}.json`;
+  if (isNative) return shareNative(name, content).catch((e) => toast(e.message));
+  const file = new File([content], name, { type: 'application/json' });
   if (navigator.canShare?.({ files: [file] })) {
     try { return await navigator.share({ files: [file] }); }
     catch (e) { if (e.name === 'AbortError') return; }
@@ -524,5 +534,5 @@ document.getElementById('btn-settings').onclick = () => {
 document.getElementById('btn-add').onclick = () => addFlow(tab === 'wish' ? 'wish' : 'owned');
 document.querySelectorAll('nav [data-tab]').forEach((b) => { b.onclick = () => { tab = b.dataset.tab; render(); window.scrollTo(0, 0); }; });
 
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
+if (!isNative && 'serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
 reload().catch(() => toast('Impossible d’ouvrir la base locale (navigation privée ?).'));

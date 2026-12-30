@@ -1,0 +1,31 @@
+# Vérifie que l'app iPhone compile et démarre dans le simulateur.
+name: iOS
+on:
+  push:
+    paths: ['ios/**', 'js/**', 'index.html', 'styles.css', '.github/workflows/ios.yml']
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compiler
+        run: |
+          set -o pipefail
+          xcodebuild -project ios/App/App.xcodeproj -scheme App -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO build | tail -60
+      - name: Démarrer dans le simulateur
+        run: |
+          ID=$(xcrun simctl list devices available | grep -m1 'iPhone' | grep -oE '[0-9A-F-]{36}')
+          xcrun simctl boot "$ID" && xcrun simctl bootstatus "$ID" -b
+          xcrun simctl install "$ID" build/Build/Products/Debug-iphonesimulator/App.app
+          xcrun simctl launch "$ID" com.theomeurr.filmovie
+          sleep 25
+          xcrun simctl io "$ID" screenshot capture.png
+      - uses: actions/upload-artifact@v4
+        with:
+          name: capture
+          path: capture.png
