@@ -22,10 +22,15 @@ jobs:
           ID=$(xcrun simctl list devices available | grep -m1 'iPhone' | grep -oE '[0-9A-F-]{36}')
           xcrun simctl boot "$ID" && xcrun simctl bootstatus "$ID" -b
           xcrun simctl install "$ID" build/Build/Products/Debug-iphonesimulator/App.app
-          xcrun simctl launch "$ID" com.theomeurr.filmovie
-          sleep 25
-          xcrun simctl io "$ID" screenshot capture.png
+          ls build/Build/Products/Debug-iphonesimulator/App.app/public
+          mkdir -p captures
+          xcrun simctl launch --console-pty "$ID" com.theomeurr.filmovie > captures/journal.txt 2>&1 &
+          for t in 30 60 60; do
+            sleep $t
+            xcrun simctl io "$ID" screenshot "captures/$(date +%H%M%S).png"
+          done
+          cat captures/journal.txt
       - uses: actions/upload-artifact@v4
         with:
           name: capture
-          path: capture.png
+          path: captures
